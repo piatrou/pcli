@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bd init *)",
+      "Bash(bd create *)",
+      "Bash(bd list *)",
+      "Bash(bd update *)",
+      "Bash(go get *)",
+      "Bash(go mod *)",
+      "Bash(make build *)",
+      "Bash(./bin/pcli *)",
+      "Bash(git add *)",
+      "Bash(git commit *)"
+    ]
+  }
+}
