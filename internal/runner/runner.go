@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"github.com/piatrou/pcli/internal/config"
 	"github.com/piatrou/pcli/internal/conflict"
 	"github.com/piatrou/pcli/internal/logging"
+	"github.com/piatrou/pcli/internal/plugin"
 	"github.com/piatrou/pcli/internal/project"
 	"github.com/piatrou/pcli/internal/vcs"
 )
@@ -37,14 +39,23 @@ func New(cfg *config.Config, workdir string, params InvocationParams) (*RunConte
 		p.Plugins = applyPluginOverrides(p.Plugins, params.IncludePlugins, params.ExcludePlugins)
 	}
 
-	resolver := conflict.Select(params.AlwaysSkip, params.AlwaysOverwrite)
-	return &RunContext{
-		Projects: filtered,
-		Params:   params,
-		Logger:   logging.New(params.Verbose),
-		VCS:      vcs.NewGoGit(),
-		Resolver: resolver,
-	}, nil
+	reg := plugin.NewRegistry()
+	// Built-in plugins registered in Tasks 5–7.
+
+	dispatcher := plugin.NewDispatcher(nil, reg.AllPlugins())
+
+	rc := &RunContext{
+		Projects:   filtered,
+		Params:     params,
+		Logger:     logging.New(params.Verbose),
+		VCS:        vcs.NewGoGit(),
+		Resolver:   conflict.Select(params.AlwaysSkip, params.AlwaysOverwrite),
+		Dispatcher: dispatcher,
+	}
+	rc.Dispatch = func(ctx context.Context, h plugin.Hook, p *project.ResolvedProject) error {
+		return dispatcher.Dispatch(ctx, h, "", p, params.DryRun)
+	}
+	return rc, nil
 }
 
 func resolveWorkdir(cfgWorkdir string) (string, error) {
@@ -76,4 +87,3 @@ func applyPluginOverrides(base, include, exclude []string) []string {
 	}
 	return result
 }
-

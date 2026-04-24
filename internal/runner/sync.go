@@ -7,11 +7,27 @@ import (
 
 	"github.com/piatrou/pcli/internal/conflict"
 	"github.com/piatrou/pcli/internal/fsops"
+	"github.com/piatrou/pcli/internal/plugin"
 	"github.com/piatrou/pcli/internal/project"
 )
 
 // SyncProject ensures the project directory exists and the correct repo is cloned.
 func SyncProject(ctx context.Context, rc *RunContext, p *project.ResolvedProject) error {
+	if rc.Dispatch != nil {
+		if err := rc.Dispatch(ctx, plugin.HookBeforeSync, p); err != nil {
+			return err
+		}
+	}
+	if err := doSync(ctx, rc, p); err != nil {
+		return err
+	}
+	if rc.Dispatch != nil {
+		return rc.Dispatch(ctx, plugin.HookAfterSync, p)
+	}
+	return nil
+}
+
+func doSync(ctx context.Context, rc *RunContext, p *project.ResolvedProject) error {
 	log := rc.Logger.With("project", p.Name)
 
 	if p.Repository == "" {

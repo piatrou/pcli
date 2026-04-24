@@ -7,11 +7,27 @@ import (
 
 	"github.com/piatrou/pcli/internal/conflict"
 	"github.com/piatrou/pcli/internal/fsops"
+	"github.com/piatrou/pcli/internal/plugin"
 	"github.com/piatrou/pcli/internal/project"
 )
 
 // CleanProject removes files and directories matching the project's TmpPatterns.
 func CleanProject(ctx context.Context, rc *RunContext, p *project.ResolvedProject) error {
+	if rc.Dispatch != nil {
+		if err := rc.Dispatch(ctx, plugin.HookBeforeClean, p); err != nil {
+			return err
+		}
+	}
+	if err := doClean(ctx, rc, p); err != nil {
+		return err
+	}
+	if rc.Dispatch != nil {
+		return rc.Dispatch(ctx, plugin.HookAfterClean, p)
+	}
+	return nil
+}
+
+func doClean(ctx context.Context, rc *RunContext, p *project.ResolvedProject) error {
 	if len(p.TmpPatterns) == 0 {
 		return nil
 	}

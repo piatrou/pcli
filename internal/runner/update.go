@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/piatrou/pcli/internal/conflict"
+	"github.com/piatrou/pcli/internal/plugin"
 	"github.com/piatrou/pcli/internal/project"
 )
 
@@ -17,6 +18,24 @@ type UpdateResult struct {
 
 // UpdateProject pulls the latest commit for p.
 func UpdateProject(ctx context.Context, rc *RunContext, p *project.ResolvedProject) (UpdateResult, error) {
+	if rc.Dispatch != nil {
+		if err := rc.Dispatch(ctx, plugin.HookBeforeUpdate, p); err != nil {
+			return UpdateResult{}, err
+		}
+	}
+	result, err := doUpdate(ctx, rc, p)
+	if err != nil {
+		return UpdateResult{}, err
+	}
+	if rc.Dispatch != nil && !result.Skipped {
+		if err := rc.Dispatch(ctx, plugin.HookAfterUpdate, p); err != nil {
+			return UpdateResult{}, err
+		}
+	}
+	return result, nil
+}
+
+func doUpdate(ctx context.Context, rc *RunContext, p *project.ResolvedProject) (UpdateResult, error) {
 	log := rc.Logger.With("project", p.Name)
 
 	if p.Repository == "" {
