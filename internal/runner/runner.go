@@ -70,6 +70,8 @@ func New(cfg *config.Config, workdir string, params InvocationParams) (*RunConte
 	return rc, nil
 }
 
+func ResolveWorkdir(cfgWorkdir string) (string, error) { return resolveWorkdir(cfgWorkdir) }
+
 func resolveWorkdir(cfgWorkdir string) (string, error) {
 	if cfgWorkdir == "" {
 		return os.Getwd()
