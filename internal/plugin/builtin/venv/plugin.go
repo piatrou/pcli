@@ -1,0 +1,136 @@
+package venv
+
+import (
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/piatrou/pcli/internal/plugin"
+)
+
+type venvPlugin struct{}
+
+func New() plugin.Plugin { return &venvPlugin{} }
+
+func (v *venvPlugin) Name() string { return "venv" }
+func (v *venvPlugin) Hooks() []plugin.Hook {
+	return []plugin.Hook{plugin.HookAfterSync, plugin.HookAfterClean}
+}
+
+func (v *venvPlugin) Execute(ctx *plugin.HookContext) error {
+	switch ctx.Hook {
+	case plugin.HookAfterSync:
+		return v.afterSync(ctx)
+	case plugin.HookAfterClean:
+		return v.afterClean(ctx)
+	}
+	return nil
+}
+
+func (v *venvPlugin) afterSync(ctx *plugin.HookContext) error {
+	log := ctx.Logger
+	if log == nil {
+		log = slog.Default()
+	}
+
+	p := ctx.Project
+	venvName := optString(p.Options, "venv_name", "venv")
+	venvPath := filepath.Join(p.Path, venvName)
+
+	requiredVersion := optString(p.Options, "venv_version", "")
+
+	pythonBin, err := findPython(requiredVersion)
+	if err != nil {
+		return fmt.Errorf("venv: %w", err)
+	}
+
+	if _, err := os.Stat(venvPath); os.IsNotExist(err) {
+		if ctx.DryRun {
+			log.Info("dry-run: would create venv", "path", venvPath)
+			return nil
+		}
+		log.Info("creating venv", "path", venvPath)
+		cmd := exec.CommandContext(ctx.Ctx, pythonBin, "-m", "venv", venvPath)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("venv: creating venv: %s: %w", string(out), err)
+		}
+	}
+
+	req := filepath.Join(p.Path, "requirements.txt")
+	if _, err := os.Stat(req); err == nil {
+		pip := filepath.Join(venvPath, "bin", "pip")
+		if ctx.DryRun {
+			log.Info("dry-run: would install requirements", "file", req)
+			return nil
+		}
+		log.Info("installing requirements", "file", req)
+		cmd := exec.CommandContext(ctx.Ctx, pip, "install", "-r", req)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("venv: pip install: %s: %w", string(out), err)
+		}
+	}
+	return nil
+}
+
+func (v *venvPlugin) afterClean(ctx *plugin.HookContext) error {
+	log := ctx.Logger
+	if log == nil {
+		log = slog.Default()
+	}
+
+	if !optBool(ctx.Project.Options, "venv_clean", false) {
+		return nil
+	}
+	venvName := optString(ctx.Project.Options, "venv_name", "venv")
+	venvPath := filepath.Join(ctx.Project.Path, venvName)
+	if _, err := os.Stat(venvPath); os.IsNotExist(err) {
+		return nil
+	}
+	if ctx.DryRun {
+		log.Info("dry-run: would remove venv", "path", venvPath)
+		return nil
+	}
+	log.Info("removing venv", "path", venvPath)
+	return os.RemoveAll(venvPath)
+}
+
+func findPython(requiredVersion string) (string, error) {
+	bin, err := exec.LookPath("python3")
+	if err != nil {
+		return "", fmt.Errorf("python3 not found on PATH")
+	}
+	if requiredVersion == "" {
+		return bin, nil
+	}
+	out, err := exec.Command(bin, "--version").Output()
+	if err != nil {
+		return "", fmt.Errorf("checking python version: %w", err)
+	}
+	installed := strings.TrimSpace(string(out))
+	prefix := "Python " + requiredVersion
+	if !strings.HasPrefix(installed, prefix) {
+		return "", fmt.Errorf("python version mismatch: need %s, got %s", requiredVersion, installed)
+	}
+	return bin, nil
+}
+
+func optString(opts map[string]any, key, def string) string {
+	if v, ok := opts[key]; ok {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return def
+}
+
+func optBool(opts map[string]any, key string, def bool) bool {
+	if v, ok := opts[key]; ok {
+		if b, ok := v.(bool); ok {
+			return b
+		}
+	}
+	return def
+}

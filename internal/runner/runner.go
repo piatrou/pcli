@@ -11,6 +11,8 @@ import (
 	"github.com/piatrou/pcli/internal/logging"
 	"github.com/piatrou/pcli/internal/plugin"
 	"github.com/piatrou/pcli/internal/plugin/builtin/macnotify"
+	"github.com/piatrou/pcli/internal/plugin/builtin/update"
+	"github.com/piatrou/pcli/internal/plugin/builtin/venv"
 	"github.com/piatrou/pcli/internal/project"
 	"github.com/piatrou/pcli/internal/vcs"
 )
@@ -42,6 +44,8 @@ func New(cfg *config.Config, workdir string, params InvocationParams) (*RunConte
 
 	reg := plugin.NewRegistry()
 	reg.Register(macnotify.New())
+	reg.Register(venv.New())
+	reg.Register(update.New())
 
 	dispatcher := plugin.NewDispatcher(
 		[]plugin.Plugin{macnotify.New()},
@@ -59,6 +63,10 @@ func New(cfg *config.Config, workdir string, params InvocationParams) (*RunConte
 	rc.Dispatch = func(ctx context.Context, h plugin.Hook, p *project.ResolvedProject) error {
 		return dispatcher.Dispatch(ctx, h, "", p, params.DryRun)
 	}
+	dispatcher.SetUpdateFn(func(ctx context.Context, p *project.ResolvedProject) error {
+		_, err := UpdateProject(ctx, rc, p)
+		return err
+	})
 	return rc, nil
 }
 
