@@ -2,13 +2,14 @@ package runner
 
 import (
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 
 	"github.com/piatrou/pcli/internal/config"
+	"github.com/piatrou/pcli/internal/conflict"
 	"github.com/piatrou/pcli/internal/logging"
 	"github.com/piatrou/pcli/internal/project"
+	"github.com/piatrou/pcli/internal/vcs"
 )
 
 // New builds a RunContext from the loaded config and invocation parameters.
@@ -36,10 +37,13 @@ func New(cfg *config.Config, workdir string, params InvocationParams) (*RunConte
 		p.Plugins = applyPluginOverrides(p.Plugins, params.IncludePlugins, params.ExcludePlugins)
 	}
 
+	resolver := conflict.Select(params.AlwaysSkip, params.AlwaysOverwrite)
 	return &RunContext{
 		Projects: filtered,
 		Params:   params,
 		Logger:   logging.New(params.Verbose),
+		VCS:      vcs.NewGoGit(),
+		Resolver: resolver,
 	}, nil
 }
 
@@ -73,7 +77,3 @@ func applyPluginOverrides(base, include, exclude []string) []string {
 	return result
 }
 
-// Logf is a convenience helper for command implementations.
-func (rc *RunContext) Logf(level slog.Level, msg string, args ...any) {
-	rc.Logger.Log(nil, level, msg, args...)
-}

@@ -3,10 +3,11 @@ package runner
 import (
 	"log/slog"
 
+	"github.com/piatrou/pcli/internal/conflict"
 	"github.com/piatrou/pcli/internal/project"
+	"github.com/piatrou/pcli/internal/vcs"
 )
 
-// InvocationParams holds parsed global CLI flags for the current invocation.
 type InvocationParams struct {
 	Verbose         int
 	Filters         []string
@@ -15,12 +16,17 @@ type InvocationParams struct {
 	IncludePlugins  []string
 	ExcludePlugins  []string
 	DryRun          bool
+	Safe            bool
 }
 
-// RunContext is passed to every command handler. It carries resolved projects,
-// flags, and injectable services (logger, VCS, resolver, dispatcher).
 type RunContext struct {
 	Projects []*project.ResolvedProject
 	Params   InvocationParams
 	Logger   *slog.Logger
+	VCS      vcs.Git
+	Resolver conflict.Resolver
+}
+
+func (rc *RunContext) Logf(level slog.Level, msg string, args ...any) {
+	rc.Logger.Log(nil, level, msg, args...)
 }
