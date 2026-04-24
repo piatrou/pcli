@@ -10,6 +10,7 @@ import (
 	"github.com/piatrou/pcli/internal/conflict"
 	"github.com/piatrou/pcli/internal/logging"
 	"github.com/piatrou/pcli/internal/plugin"
+	"github.com/piatrou/pcli/internal/plugin/builtin/macnotify"
 	"github.com/piatrou/pcli/internal/project"
 	"github.com/piatrou/pcli/internal/vcs"
 )
@@ -40,9 +41,12 @@ func New(cfg *config.Config, workdir string, params InvocationParams) (*RunConte
 	}
 
 	reg := plugin.NewRegistry()
-	// Built-in plugins registered in Tasks 5–7.
+	reg.Register(macnotify.New())
 
-	dispatcher := plugin.NewDispatcher(nil, reg.AllPlugins())
+	dispatcher := plugin.NewDispatcher(
+		[]plugin.Plugin{macnotify.New()},
+		reg.AllPlugins(),
+	)
 
 	rc := &RunContext{
 		Projects:   filtered,
