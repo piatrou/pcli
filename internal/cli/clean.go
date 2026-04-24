@@ -32,6 +32,6 @@ func newCleanCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolP("dry-run", "d", false, "make no changes; only print what would be removed")
-	cmd.Flags().BoolP("safe", "s", false, "ask for confirmation before each deletion")
+	cmd.Flags().Bool("safe", false, "ask for confirmation before each deletion")
 	return cmd
 }
