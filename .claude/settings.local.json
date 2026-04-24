@@ -10,7 +10,8 @@
       "Bash(make build *)",
       "Bash(./bin/pcli *)",
       "Bash(git add *)",
-      "Bash(git commit *)"
+      "Bash(git commit *)",
+      "Bash(go test *)"
     ]
   }
 }

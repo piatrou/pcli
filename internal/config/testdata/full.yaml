@@ -1,0 +1,28 @@
+global:
+  workdir: ~/projects
+  project:
+    plugins: [venv]
+    tmp: [.cache]
+  plugins: [mac_notify]
+  tmp: [node_modules]
+  options:
+    key: value
+
+projects:
+  myapp:
+    kind: project
+    spec:
+      repository: https://github.com/piatrou/myapp
+      plugins: [update]
+      tmp: [dist]
+      options:
+        venv_version: "3.12"
+  libs:
+    kind: directory
+    spec:
+      utils:
+        kind: project
+        spec:
+          repository: https://github.com/piatrou/utils
+      local-only:
+        kind: project
