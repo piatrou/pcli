@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/piatrou/pcli/internal/conflict"
 	"github.com/piatrou/pcli/internal/plugin"
 	"github.com/piatrou/pcli/internal/plugin/builtin/venv"
 	"github.com/piatrou/pcli/internal/project"
@@ -81,6 +82,48 @@ func TestVenv_RemovesVenv_WhenCleanEnabled(t *testing.T) {
 	p := venv.New()
 	require.NoError(t, p.Execute(ctx))
 	assert.NoDirExists(t, venvDir)
+}
+
+func TestVenv_VersionMismatch_ResolverSkip_NoError(t *testing.T) {
+	// When the resolver says Skip, a version mismatch must not be an error
+	// and no venv should be created.
+	projPath := t.TempDir()
+	proj := &project.ResolvedProject{
+		Name:    "myapp",
+		Path:    projPath,
+		Options: map[string]any{"venv_version": "3.99"},
+	}
+	ctx := &plugin.HookContext{
+		Ctx:      context.Background(),
+		Hook:     plugin.HookAfterSync,
+		Command:  "sync",
+		Project:  proj,
+		Resolver: conflict.AlwaysSkip(),
+	}
+
+	require.NoError(t, venv.New().Execute(ctx))
+	assert.NoDirExists(t, filepath.Join(projPath, "venv"), "venv must not be created when skipping")
+}
+
+func TestVenv_VersionMismatch_ResolverOverwrite_CreatesVenv(t *testing.T) {
+	// When the resolver says Overwrite, the venv must be created with
+	// whatever Python is available despite the version mismatch.
+	projPath := t.TempDir()
+	proj := &project.ResolvedProject{
+		Name:    "myapp",
+		Path:    projPath,
+		Options: map[string]any{"venv_version": "3.99"},
+	}
+	ctx := &plugin.HookContext{
+		Ctx:      context.Background(),
+		Hook:     plugin.HookAfterSync,
+		Command:  "sync",
+		Project:  proj,
+		Resolver: conflict.AlwaysOverwrite(),
+	}
+
+	require.NoError(t, venv.New().Execute(ctx))
+	assert.DirExists(t, filepath.Join(projPath, "venv"), "venv must be created when overwriting")
 }
 
 func TestVenv_RejectsVersionMismatch_WhenVersionIsFloat(t *testing.T) {

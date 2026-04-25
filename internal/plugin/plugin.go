@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/piatrou/pcli/internal/conflict"
 	"github.com/piatrou/pcli/internal/project"
 )
 
@@ -28,8 +29,9 @@ type HookContext struct {
 	Hook    Hook
 	Command string
 	Project *project.ResolvedProject
-	Logger  *slog.Logger
-	DryRun  bool
+	Logger   *slog.Logger
+	DryRun   bool
+	Resolver conflict.Resolver
 	// UpdateFn allows plugins to trigger update logic without importing runner.
 	UpdateFn func(ctx context.Context, p *project.ResolvedProject) error
 }

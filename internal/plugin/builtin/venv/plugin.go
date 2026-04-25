@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/piatrou/pcli/internal/conflict"
 	"github.com/piatrou/pcli/internal/plugin"
 )
 
@@ -42,9 +43,27 @@ func (v *venvPlugin) afterSync(ctx *plugin.HookContext) error {
 
 	requiredVersion := optString(p.Options, "venv_version", "")
 
-	pythonBin, err := findPython(requiredVersion)
+	pythonBin, mismatch, err := findPython(requiredVersion)
 	if err != nil {
 		return fmt.Errorf("venv: %w", err)
+	}
+	if mismatch != "" {
+		if ctx.Resolver == nil {
+			return fmt.Errorf("venv: version mismatch: %s", mismatch)
+		}
+		decision, err := ctx.Resolver.Resolve(ctx.Ctx, conflict.Conflict{
+			Path:    p.Path,
+			Kind:    "venv_version",
+			Message: mismatch,
+		})
+		if err != nil {
+			return fmt.Errorf("venv: resolving version mismatch: %w", err)
+		}
+		if decision == conflict.DecisionSkip {
+			log.Info("skipping venv: python version mismatch", "detail", mismatch)
+			return nil
+		}
+		// DecisionOverwrite: proceed with available python
 	}
 
 	if _, err := os.Stat(venvPath); os.IsNotExist(err) {
@@ -97,24 +116,27 @@ func (v *venvPlugin) afterClean(ctx *plugin.HookContext) error {
 	return os.RemoveAll(venvPath)
 }
 
-func findPython(requiredVersion string) (string, error) {
-	bin, err := exec.LookPath("python3")
+// findPython returns (bin, mismatch, err).
+// mismatch is non-empty when the installed version doesn't satisfy requiredVersion.
+// err is non-nil only for hard failures (python3 not found, can't run it).
+func findPython(requiredVersion string) (bin, mismatch string, err error) {
+	bin, err = exec.LookPath("python3")
 	if err != nil {
-		return "", fmt.Errorf("python3 not found on PATH")
+		return "", "", fmt.Errorf("python3 not found on PATH")
 	}
 	if requiredVersion == "" {
-		return bin, nil
+		return bin, "", nil
 	}
 	out, err := exec.Command(bin, "--version").Output()
 	if err != nil {
-		return "", fmt.Errorf("checking python version: %w", err)
+		return "", "", fmt.Errorf("checking python version: %w", err)
 	}
 	installed := strings.TrimSpace(string(out))
 	prefix := "Python " + requiredVersion
 	if !strings.HasPrefix(installed, prefix) {
-		return "", fmt.Errorf("python version mismatch: need %s, got %s", requiredVersion, installed)
+		return bin, fmt.Sprintf("need %s, got %s", requiredVersion, installed), nil
 	}
-	return bin, nil
+	return bin, "", nil
 }
 
 func optString(opts map[string]any, key, def string) string {

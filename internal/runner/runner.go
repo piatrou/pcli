@@ -63,6 +63,7 @@ func New(cfg *config.Config, workdir string, params InvocationParams) (*RunConte
 	rc.Dispatch = func(ctx context.Context, h plugin.Hook, p *project.ResolvedProject) error {
 		return dispatcher.Dispatch(ctx, h, "", p, params.DryRun)
 	}
+	dispatcher.SetResolver(rc.Resolver)
 	dispatcher.SetUpdateFn(func(ctx context.Context, p *project.ResolvedProject) error {
 		_, err := UpdateProject(ctx, rc, p)
 		return err
