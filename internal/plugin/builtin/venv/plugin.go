@@ -63,7 +63,17 @@ func (v *venvPlugin) afterSync(ctx *plugin.HookContext) error {
 			log.Info("skipping venv: python version mismatch", "detail", mismatch)
 			return nil
 		}
-		// DecisionOverwrite: proceed with available python
+		// DecisionOverwrite: remove the existing venv so it gets recreated below.
+		if _, statErr := os.Stat(venvPath); statErr == nil {
+			if ctx.DryRun {
+				log.Info("dry-run: would remove and recreate venv", "path", venvPath, "reason", mismatch)
+				return nil
+			}
+			log.Info("removing venv for recreation", "path", venvPath, "reason", mismatch)
+			if err := os.RemoveAll(venvPath); err != nil {
+				return fmt.Errorf("venv: removing existing venv: %w", err)
+			}
+		}
 	}
 
 	if _, err := os.Stat(venvPath); os.IsNotExist(err) {

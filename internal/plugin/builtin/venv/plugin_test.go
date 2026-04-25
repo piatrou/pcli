@@ -126,6 +126,33 @@ func TestVenv_VersionMismatch_ResolverOverwrite_CreatesVenv(t *testing.T) {
 	assert.DirExists(t, filepath.Join(projPath, "venv"), "venv must be created when overwriting")
 }
 
+func TestVenv_VersionMismatch_ResolverOverwrite_RecreatesExistingVenv(t *testing.T) {
+	// When a venv already exists but the python version doesn't match,
+	// the overwrite decision must delete and recreate the venv.
+	projPath := t.TempDir()
+	venvDir := filepath.Join(projPath, "venv")
+	require.NoError(t, os.MkdirAll(venvDir, 0755))
+	sentinel := filepath.Join(venvDir, "old_sentinel")
+	require.NoError(t, os.WriteFile(sentinel, []byte("old"), 0644))
+
+	proj := &project.ResolvedProject{
+		Name:    "myapp",
+		Path:    projPath,
+		Options: map[string]any{"venv_version": "3.99"},
+	}
+	ctx := &plugin.HookContext{
+		Ctx:      context.Background(),
+		Hook:     plugin.HookAfterSync,
+		Command:  "sync",
+		Project:  proj,
+		Resolver: conflict.AlwaysOverwrite(),
+	}
+
+	require.NoError(t, venv.New().Execute(ctx))
+	assert.DirExists(t, venvDir, "venv must exist after overwrite")
+	assert.NoFileExists(t, sentinel, "venv must be recreated, not reused")
+}
+
 func TestVenv_RejectsVersionMismatch_WhenVersionIsFloat(t *testing.T) {
 	// Simulates `venv_version: 3.99` (unquoted in YAML → float64).
 	// The version check must not be silently skipped when the value is numeric.
