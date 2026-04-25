@@ -119,8 +119,13 @@ func findPython(requiredVersion string) (string, error) {
 
 func optString(opts map[string]any, key, def string) string {
 	if v, ok := opts[key]; ok {
-		if s, ok := v.(string); ok {
+		switch s := v.(type) {
+		case string:
 			return s
+		case int:
+			return fmt.Sprintf("%d", s)
+		case float64:
+			return fmt.Sprintf("%g", s)
 		}
 	}
 	return def

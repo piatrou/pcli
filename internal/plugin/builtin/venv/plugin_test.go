@@ -3,7 +3,10 @@ package venv_test
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/piatrou/pcli/internal/plugin"
@@ -78,6 +81,59 @@ func TestVenv_RemovesVenv_WhenCleanEnabled(t *testing.T) {
 	p := venv.New()
 	require.NoError(t, p.Execute(ctx))
 	assert.NoDirExists(t, venvDir)
+}
+
+func TestVenv_RejectsVersionMismatch_WhenVersionIsFloat(t *testing.T) {
+	// Simulates `venv_version: 3.99` (unquoted in YAML → float64).
+	// The version check must not be silently skipped when the value is numeric.
+	proj := &project.ResolvedProject{
+		Name:    "myapp",
+		Path:    t.TempDir(),
+		Options: map[string]any{"venv_version": float64(3.99)},
+	}
+	ctx := &plugin.HookContext{
+		Ctx:     context.Background(),
+		Hook:    plugin.HookAfterSync,
+		Command: "sync",
+		Project: proj,
+	}
+
+	err := venv.New().Execute(ctx)
+	require.Error(t, err, "must reject non-existent Python version instead of silently using wrong python")
+	assert.Contains(t, err.Error(), "version mismatch")
+}
+
+func TestVenv_AcceptsVersionMatch_WhenVersionIsFloat(t *testing.T) {
+	// Simulates `venv_version: 3.12` matching the installed python3.
+	// Determine the installed minor version dynamically so the test is portable.
+	out, err := exec.Command("python3", "--version").Output()
+	if err != nil {
+		t.Skip("python3 not available")
+	}
+	// "Python 3.12.7" → "3.12"
+	parts := strings.Split(strings.TrimSpace(string(out)), " ")
+	if len(parts) < 2 {
+		t.Skip("unexpected python --version output")
+	}
+	segments := strings.Split(parts[1], ".")
+	if len(segments) < 2 {
+		t.Skip("unexpected version format")
+	}
+	minorVersion, _ := strconv.ParseFloat(segments[0]+"."+segments[1], 64)
+
+	proj := &project.ResolvedProject{
+		Name:    "myapp",
+		Path:    t.TempDir(),
+		Options: map[string]any{"venv_version": minorVersion},
+	}
+	ctx := &plugin.HookContext{
+		Ctx:     context.Background(),
+		Hook:    plugin.HookAfterSync,
+		Command: "sync",
+		Project: proj,
+	}
+
+	require.NoError(t, venv.New().Execute(ctx))
 }
 
 func TestVenv_VersionCheck_NoVersionRequired(t *testing.T) {
