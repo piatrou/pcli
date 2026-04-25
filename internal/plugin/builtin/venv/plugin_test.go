@@ -201,6 +201,38 @@ func TestVenv_VersionMismatch_ResolverOverwrite_UsesSystemPythonWhenVenvActivate
 	assert.NoFileExists(t, sentinel, "old venv must be deleted before recreation")
 }
 
+func TestVenv_UsesVersionSpecificBinary_WhenAvailable(t *testing.T) {
+	// When venv_version: "3.14" and python3.14 is on PATH, it must be used directly
+	// even if the generic python3 reports a different version.
+	// If python3.14 is not installed, the test is skipped.
+	if _, err := exec.LookPath("python3.14"); err != nil {
+		t.Skip("python3.14 not available")
+	}
+
+	// Fake python3 that reports a wrong version, proving we don't use it.
+	fakeDir := t.TempDir()
+	fakePython3 := filepath.Join(fakeDir, "python3")
+	require.NoError(t, os.WriteFile(fakePython3, []byte("#!/bin/sh\necho 'Python 3.12.0'\n"), 0755))
+	t.Setenv("PATH", fakeDir+":"+os.Getenv("PATH"))
+
+	projPath := t.TempDir()
+	proj := &project.ResolvedProject{
+		Name:    "myapp",
+		Path:    projPath,
+		Options: map[string]any{"venv_version": "3.14"},
+	}
+	ctx := &plugin.HookContext{
+		Ctx:     context.Background(),
+		Hook:    plugin.HookAfterSync,
+		Command: "sync",
+		Project: proj,
+	}
+
+	// Must succeed with no conflict — python3.14 matches directly.
+	require.NoError(t, venv.New().Execute(ctx))
+	assert.DirExists(t, filepath.Join(projPath, "venv"))
+}
+
 func TestVenv_RejectsVersionMismatch_WhenVersionIsFloat(t *testing.T) {
 	// Simulates `venv_version: 3.99` (unquoted in YAML → float64).
 	// The version check must not be silently skipped when the value is numeric.

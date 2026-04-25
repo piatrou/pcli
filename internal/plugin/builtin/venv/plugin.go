@@ -137,7 +137,16 @@ func (v *venvPlugin) afterClean(ctx *plugin.HookContext) error {
 // findPython returns (bin, mismatch, err).
 // mismatch is non-empty when the installed version doesn't satisfy requiredVersion.
 // err is non-nil only for hard failures (python3 not found, can't run it).
+//
+// When requiredVersion is set, the version-specific binary is tried first
+// (e.g. python3.14 for "3.14") before falling back to the generic python3.
 func findPython(requiredVersion string) (bin, mismatch string, err error) {
+	if requiredVersion != "" {
+		if specific, ok := findVersionedPython(requiredVersion); ok {
+			return specific, "", nil
+		}
+	}
+
 	bin, err = exec.LookPath("python3")
 	if err != nil {
 		return "", "", fmt.Errorf("python3 not found on PATH")
@@ -150,11 +159,33 @@ func findPython(requiredVersion string) (bin, mismatch string, err error) {
 		return "", "", fmt.Errorf("checking python version: %w", err)
 	}
 	installed := strings.TrimSpace(string(out))
-	prefix := "Python " + requiredVersion
-	if !strings.HasPrefix(installed, prefix) {
+	if !strings.HasPrefix(installed, "Python "+requiredVersion) {
 		return bin, fmt.Sprintf("need %s, got %s", requiredVersion, installed), nil
 	}
 	return bin, "", nil
+}
+
+// findVersionedPython looks for a binary like "python3.14" derived from version
+// (e.g. "3.14" or "3.14.3"), verifies it reports a version matching the prefix,
+// and returns it. Returns ("", false) if the binary is not found or doesn't match.
+func findVersionedPython(version string) (string, bool) {
+	parts := strings.SplitN(version, ".", 3)
+	if len(parts) < 2 {
+		return "", false
+	}
+	name := "python" + parts[0] + "." + parts[1] // e.g. "python3.14"
+	p, err := exec.LookPath(name)
+	if err != nil {
+		return "", false
+	}
+	out, err := exec.Command(p, "--version").Output()
+	if err != nil {
+		return "", false
+	}
+	if strings.HasPrefix(strings.TrimSpace(string(out)), "Python "+version) {
+		return p, true
+	}
+	return "", false
 }
 
 // lookPathExcluding finds `file` in PATH, skipping entries that are under excludeDir.
