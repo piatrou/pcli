@@ -3,16 +3,30 @@ package vcs
 import (
 	"errors"
 	"fmt"
+	"os/exec"
+	"strings"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 )
+
+// IsSSHURL reports whether url uses the SSH transport (git@ or ssh:// form).
+func IsSSHURL(url string) bool {
+	return strings.HasPrefix(url, "git@") || strings.HasPrefix(url, "ssh://")
+}
 
 type goGit struct{}
 
 func NewGoGit() Git { return &goGit{} }
 
 func (g *goGit) Clone(repoURL, destPath string) error {
+	if IsSSHURL(repoURL) {
+		cmd := exec.Command("git", "clone", repoURL, destPath)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("cloning %s into %s: %s: %w", repoURL, destPath, strings.TrimSpace(string(out)), err)
+		}
+		return nil
+	}
 	_, err := git.PlainClone(destPath, false, &git.CloneOptions{URL: repoURL})
 	if err != nil {
 		return fmt.Errorf("cloning %s into %s: %w", repoURL, destPath, err)

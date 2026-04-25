@@ -96,6 +96,37 @@ func TestGoGit_StatusDirty(t *testing.T) {
 	assert.True(t, dirty)
 }
 
+func TestIsSSHURL(t *testing.T) {
+	cases := []struct {
+		url  string
+		want bool
+	}{
+		{"git@github.com:user/repo.git", true},
+		{"ssh://git@github.com/user/repo.git", true},
+		{"https://github.com/user/repo.git", false},
+		{"/local/path/to/repo", false},
+		{"file:///local/path", false},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.want, vcs.IsSSHURL(c.url), "url=%s", c.url)
+	}
+}
+
+func TestGoGit_Clone_SSHURLInvokesSystemGit(t *testing.T) {
+	// Prepend a fake git binary to PATH that records it was invoked
+	fakeDir := t.TempDir()
+	fakeGit := filepath.Join(fakeDir, "git")
+	// Fake git: on "clone" it creates the destination directory to simulate success
+	script := "#!/bin/sh\nif [ \"$1\" = \"clone\" ]; then mkdir -p \"$3\"; fi\n"
+	require.NoError(t, os.WriteFile(fakeGit, []byte(script), 0755))
+	t.Setenv("PATH", fakeDir+":"+os.Getenv("PATH"))
+
+	dest := filepath.Join(t.TempDir(), "repo")
+	g := vcs.NewGoGit()
+	require.NoError(t, g.Clone("git@github.com:user/repo.git", dest))
+	assert.DirExists(t, dest)
+}
+
 func TestGoGit_Pull(t *testing.T) {
 	bare := makeBareRepo(t)
 	dest := filepath.Join(t.TempDir(), "clone")
