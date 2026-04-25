@@ -153,6 +153,54 @@ func TestVenv_VersionMismatch_ResolverOverwrite_RecreatesExistingVenv(t *testing
 	assert.NoFileExists(t, sentinel, "venv must be recreated, not reused")
 }
 
+func TestVenv_VersionMismatch_ResolverOverwrite_UsesSystemPythonWhenVenvActivated(t *testing.T) {
+	// Regression: when the old venv is "activated" (its bin/ is first in PATH),
+	// exec.LookPath returns a python3 inside the venv we are about to delete.
+	// After deletion that path no longer exists, so the creation command fails.
+	// The fix: if pythonBin lives inside venvPath, find the next python3 in PATH.
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not available")
+	}
+
+	projPath := t.TempDir()
+	venvDir := filepath.Join(projPath, "venv")
+	fakeBinDir := filepath.Join(venvDir, "bin")
+	require.NoError(t, os.MkdirAll(fakeBinDir, 0755))
+
+	// Fake python3 inside the venv reports a version that won't match venv_version.
+	fakePython := filepath.Join(fakeBinDir, "python3")
+	require.NoError(t, os.WriteFile(fakePython, []byte("#!/bin/sh\necho 'Python 3.11.0'\n"), 0755))
+
+	// Sentinel proves the old venv contents were deleted before recreation.
+	// (bin/python3 can't be used because the new venv writes its own there.)
+	sentinel := filepath.Join(venvDir, "old_sentinel")
+	require.NoError(t, os.WriteFile(sentinel, []byte("old"), 0644))
+
+	// Simulate "venv activated": prepend venv/bin to PATH so LookPath finds it first.
+	t.Setenv("PATH", fakeBinDir+":"+os.Getenv("PATH"))
+	found, _ := exec.LookPath("python3")
+	if found != fakePython {
+		t.Skipf("fake python3 not first in PATH (got %s)", found)
+	}
+
+	proj := &project.ResolvedProject{
+		Name:    "myapp",
+		Path:    projPath,
+		Options: map[string]any{"venv_version": "3.99"}, // won't match 3.11 from fake python
+	}
+	ctx := &plugin.HookContext{
+		Ctx:      context.Background(),
+		Hook:     plugin.HookAfterSync,
+		Command:  "sync",
+		Project:  proj,
+		Resolver: conflict.AlwaysOverwrite(),
+	}
+
+	require.NoError(t, venv.New().Execute(ctx))
+	assert.DirExists(t, venvDir, "venv must be recreated after overwrite")
+	assert.NoFileExists(t, sentinel, "old venv must be deleted before recreation")
+}
+
 func TestVenv_RejectsVersionMismatch_WhenVersionIsFloat(t *testing.T) {
 	// Simulates `venv_version: 3.99` (unquoted in YAML → float64).
 	// The version check must not be silently skipped when the value is numeric.

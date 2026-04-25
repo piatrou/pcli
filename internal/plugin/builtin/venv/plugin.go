@@ -69,6 +69,14 @@ func (v *venvPlugin) afterSync(ctx *plugin.HookContext) error {
 				log.Info("dry-run: would remove and recreate venv", "path", venvPath, "reason", mismatch)
 				return nil
 			}
+			// If pythonBin lives inside the venv we are about to delete (e.g. the
+			// venv is activated in the shell), find the next python3 in PATH first.
+			if isUnder(pythonBin, venvPath) {
+				pythonBin, err = lookPathExcluding("python3", venvPath)
+				if err != nil {
+					return fmt.Errorf("venv: no system python3 found outside venv: %w", err)
+				}
+			}
 			log.Info("removing venv for recreation", "path", venvPath, "reason", mismatch)
 			if err := os.RemoveAll(venvPath); err != nil {
 				return fmt.Errorf("venv: removing existing venv: %w", err)
@@ -147,6 +155,25 @@ func findPython(requiredVersion string) (bin, mismatch string, err error) {
 		return bin, fmt.Sprintf("need %s, got %s", requiredVersion, installed), nil
 	}
 	return bin, "", nil
+}
+
+// lookPathExcluding finds `file` in PATH, skipping entries that are under excludeDir.
+func lookPathExcluding(file, excludeDir string) (string, error) {
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if isUnder(dir, excludeDir) {
+			continue
+		}
+		full := filepath.Join(dir, file)
+		if fi, err := os.Stat(full); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
+			return full, nil
+		}
+	}
+	return "", fmt.Errorf("%s not found on PATH outside %s", file, excludeDir)
+}
+
+// isUnder reports whether path is inside (or equal to) parent.
+func isUnder(path, parent string) bool {
+	return path == parent || strings.HasPrefix(path, parent+string(os.PathSeparator))
 }
 
 func optString(opts map[string]any, key, def string) string {
