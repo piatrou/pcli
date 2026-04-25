@@ -40,44 +40,58 @@ func (v *venvPlugin) afterSync(ctx *plugin.HookContext) error {
 	p := ctx.Project
 	venvName := optString(p.Options, "venv_name", "venv")
 	venvPath := filepath.Join(p.Path, venvName)
-
 	requiredVersion := optString(p.Options, "venv_version", "")
 
 	pythonBin, mismatch, err := findPython(requiredVersion)
 	if err != nil {
 		return fmt.Errorf("venv: %w", err)
 	}
+
+	// shouldRecreate is set when an overwrite decision has been made and the
+	// existing venv must be deleted before recreation.
+	shouldRecreate := false
+
 	if mismatch != "" {
-		if ctx.Resolver == nil {
-			return fmt.Errorf("venv: version mismatch: %s", mismatch)
-		}
-		decision, err := ctx.Resolver.Resolve(ctx.Ctx, conflict.Conflict{
-			Path:    p.Path,
-			Kind:    "venv_version",
-			Message: mismatch,
-		})
+		skip, err := resolveConflict(ctx, p.Path, mismatch, log)
 		if err != nil {
-			return fmt.Errorf("venv: resolving version mismatch: %w", err)
+			return err
 		}
-		if decision == conflict.DecisionSkip {
-			log.Info("skipping venv: python version mismatch", "detail", mismatch)
+		if skip {
 			return nil
 		}
-		// DecisionOverwrite: remove the existing venv so it gets recreated below.
-		if _, statErr := os.Stat(venvPath); statErr == nil {
-			if ctx.DryRun {
-				log.Info("dry-run: would remove and recreate venv", "path", venvPath, "reason", mismatch)
+		shouldRecreate = true
+	}
+
+	// If the venv already exists and we haven't already decided to recreate it,
+	// check whether its python matches the required version.
+	if !shouldRecreate && requiredVersion != "" {
+		if venvMismatch := venvVersionMismatch(venvPath, requiredVersion); venvMismatch != "" {
+			skip, err := resolveConflict(ctx, p.Path, venvMismatch, log)
+			if err != nil {
+				return err
+			}
+			if skip {
 				return nil
 			}
-			// If pythonBin lives inside the venv we are about to delete (e.g. the
-			// venv is activated in the shell), find the next python3 in PATH first.
+			shouldRecreate = true
+		}
+	}
+
+	if shouldRecreate {
+		if _, statErr := os.Stat(venvPath); statErr == nil {
+			if ctx.DryRun {
+				log.Info("dry-run: would remove and recreate venv", "path", venvPath)
+				return nil
+			}
+			// If pythonBin lives inside the venv we are about to delete (activated
+			// venv in shell), find the next python3 in PATH first.
 			if isUnder(pythonBin, venvPath) {
 				pythonBin, err = lookPathExcluding("python3", venvPath)
 				if err != nil {
 					return fmt.Errorf("venv: no system python3 found outside venv: %w", err)
 				}
 			}
-			log.Info("removing venv for recreation", "path", venvPath, "reason", mismatch)
+			log.Info("removing venv for recreation", "path", venvPath)
 			if err := os.RemoveAll(venvPath); err != nil {
 				return fmt.Errorf("venv: removing existing venv: %w", err)
 			}
@@ -110,6 +124,46 @@ func (v *venvPlugin) afterSync(ctx *plugin.HookContext) error {
 		}
 	}
 	return nil
+}
+
+// resolveConflict calls the resolver and returns (skip=true, nil) for Skip,
+// (false, nil) for Overwrite, or (false, err) for nil resolver or Resolve error.
+func resolveConflict(ctx *plugin.HookContext, projectPath, mismatch string, log *slog.Logger) (skip bool, err error) {
+	if ctx.Resolver == nil {
+		return false, fmt.Errorf("venv: version mismatch: %s", mismatch)
+	}
+	decision, err := ctx.Resolver.Resolve(ctx.Ctx, conflict.Conflict{
+		Path:    projectPath,
+		Kind:    "venv_version",
+		Message: mismatch,
+	})
+	if err != nil {
+		return false, fmt.Errorf("venv: resolving version mismatch: %w", err)
+	}
+	if decision == conflict.DecisionSkip {
+		log.Info("skipping venv: python version mismatch", "detail", mismatch)
+		return true, nil
+	}
+	return false, nil
+}
+
+// venvVersionMismatch returns a non-empty description if the venv at venvPath
+// exists and its python doesn't match requiredVersion. Returns "" if the venv
+// doesn't exist, can't be queried, or the version matches.
+func venvVersionMismatch(venvPath, requiredVersion string) string {
+	for _, name := range []string{"python3", "python"} {
+		p := filepath.Join(venvPath, "bin", name)
+		out, err := exec.Command(p, "--version").Output()
+		if err != nil {
+			continue
+		}
+		installed := strings.TrimSpace(string(out))
+		if !strings.HasPrefix(installed, "Python "+requiredVersion) {
+			return fmt.Sprintf("need %s, got %s", requiredVersion, installed)
+		}
+		return ""
+	}
+	return ""
 }
 
 func (v *venvPlugin) afterClean(ctx *plugin.HookContext) error {

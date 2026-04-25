@@ -233,6 +233,71 @@ func TestVenv_UsesVersionSpecificBinary_WhenAvailable(t *testing.T) {
 	assert.DirExists(t, filepath.Join(projPath, "venv"))
 }
 
+func TestVenv_ExistingVenv_WrongVersion_TriggersConflict(t *testing.T) {
+	// When the venv already exists and its python doesn't match venv_version,
+	// the plugin must trigger conflict resolution (not silently do nothing).
+	projPath := t.TempDir()
+	venvDir := filepath.Join(projPath, "venv")
+	fakeBinDir := filepath.Join(venvDir, "bin")
+	require.NoError(t, os.MkdirAll(fakeBinDir, 0755))
+
+	// Fake venv python reporting a version that won't match.
+	fakePython := filepath.Join(fakeBinDir, "python3")
+	require.NoError(t, os.WriteFile(fakePython, []byte("#!/bin/sh\necho 'Python 3.12.7'\n"), 0755))
+
+	proj := &project.ResolvedProject{
+		Name:    "myapp",
+		Path:    projPath,
+		Options: map[string]any{"venv_version": "3.14"},
+	}
+	ctx := &plugin.HookContext{
+		Ctx:     context.Background(),
+		Hook:    plugin.HookAfterSync,
+		Command: "sync",
+		Project: proj,
+		// No resolver: must error rather than silently do nothing.
+	}
+
+	err := venv.New().Execute(ctx)
+	require.Error(t, err, "must error when existing venv version mismatches and no resolver")
+	assert.Contains(t, err.Error(), "version mismatch")
+}
+
+func TestVenv_ExistingVenv_WrongVersion_OverwriteRecreates(t *testing.T) {
+	// When the existing venv has the wrong python and the user chooses overwrite,
+	// the venv must be deleted and recreated with the correct python.
+	if _, err := exec.LookPath("python3.14"); err != nil {
+		t.Skip("python3.14 not available")
+	}
+
+	projPath := t.TempDir()
+	venvDir := filepath.Join(projPath, "venv")
+	fakeBinDir := filepath.Join(venvDir, "bin")
+	require.NoError(t, os.MkdirAll(fakeBinDir, 0755))
+
+	fakePython := filepath.Join(fakeBinDir, "python3")
+	require.NoError(t, os.WriteFile(fakePython, []byte("#!/bin/sh\necho 'Python 3.12.7'\n"), 0755))
+	sentinel := filepath.Join(venvDir, "sentinel")
+	require.NoError(t, os.WriteFile(sentinel, []byte("old"), 0644))
+
+	proj := &project.ResolvedProject{
+		Name:    "myapp",
+		Path:    projPath,
+		Options: map[string]any{"venv_version": "3.14"},
+	}
+	ctx := &plugin.HookContext{
+		Ctx:      context.Background(),
+		Hook:     plugin.HookAfterSync,
+		Command:  "sync",
+		Project:  proj,
+		Resolver: conflict.AlwaysOverwrite(),
+	}
+
+	require.NoError(t, venv.New().Execute(ctx))
+	assert.DirExists(t, venvDir, "venv must exist after recreation")
+	assert.NoFileExists(t, sentinel, "venv must be recreated, not reused")
+}
+
 func TestVenv_RejectsVersionMismatch_WhenVersionIsFloat(t *testing.T) {
 	// Simulates `venv_version: 3.99` (unquoted in YAML → float64).
 	// The version check must not be silently skipped when the value is numeric.
